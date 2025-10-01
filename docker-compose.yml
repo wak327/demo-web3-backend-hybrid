@@ -1,0 +1,91 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: ./backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./backend:/app
+      - ./backend/app/contracts:/app/app/contracts
+    environment:
+      - INFURA_URL=${INFURA_URL}
+      - PRIVATE_KEY=${PRIVATE_KEY}
+      - DB_URL=${DB_URL}
+      - REDIS_URL=${REDIS_URL}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_ALGORITHM=${JWT_ALGORITHM}
+      - JWT_EXPIRES_SECONDS=${JWT_EXPIRES_SECONDS}
+      - ETHERSCAN_API_KEY=${ETHERSCAN_API_KEY}
+      - ERC20_CONTRACT_ADDRESS=${ERC20_CONTRACT_ADDRESS}
+      - ERC20_CONTRACT_ABI_PATH=${ERC20_CONTRACT_ABI_PATH}
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: ./backend
+    command: celery -A app.worker.celery_app worker --loglevel=info -B
+    volumes:
+      - ./backend:/app
+      - ./backend/app/contracts:/app/app/contracts
+    environment:
+      - INFURA_URL=${INFURA_URL}
+      - PRIVATE_KEY=${PRIVATE_KEY}
+      - DB_URL=${DB_URL}
+      - REDIS_URL=${REDIS_URL}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_ALGORITHM=${JWT_ALGORITHM}
+      - JWT_EXPIRES_SECONDS=${JWT_EXPIRES_SECONDS}
+      - ETHERSCAN_API_KEY=${ETHERSCAN_API_KEY}
+      - ERC20_CONTRACT_ADDRESS=${ERC20_CONTRACT_ADDRESS}
+      - ERC20_CONTRACT_ABI_PATH=${ERC20_CONTRACT_ABI_PATH}
+    depends_on:
+      - db
+      - redis
+
+  go-service:
+    build: ./go-service
+    environment:
+      - INFURA_URL=${INFURA_URL}
+      - PRIVATE_KEY=${PRIVATE_KEY}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+      - db
+      - redis
+
+  frontend:
+    build: ./frontend
+    command: npm run dev
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_PUBLIC_GO_SERVICE_URL=http://localhost:8080
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  db_data:
